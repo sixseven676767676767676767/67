@@ -63,60 +63,6 @@ const Header = ({ activeTab, setActiveTab, cartCount }: { activeTab: string, set
   </header>
 );
 
-const HealthQuiz = ({ onComplete }: { onComplete: (answers: string[]) => void }) => {
-  const [step, setStep] = useState(0);
-  const [answers, setAnswers] = useState<string[]>([]);
-  const questions = [
-    { q: "您每天會喝一杯咖啡嗎？", options: ["是", "否", "不一定"] },
-    { q: "您平常注重身體保養嗎？", options: ["有", "有考慮", "沒有"] },
-    { q: "您有運動習慣嗎？", options: ["有", "有考慮但缺伴", "沒時間"] },
-    { q: "想藉由飲食調整而改變體態嗎？", options: ["有", "有考慮但沒方法", "沒有"] },
-  ];
-
-  const handleNext = (opt: string) => {
-    const newAnswers = [...answers, opt];
-    setAnswers(newAnswers);
-    if (step < questions.length - 1) {
-      setStep(step + 1);
-    } else {
-      onComplete(newAnswers);
-    }
-  };
-
-  return (
-    <motion.div 
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="p-6 bg-warm rounded-3xl border-2 border-primary/20 m-4"
-    >
-      <div className="flex justify-between items-center mb-6">
-        <span className="text-xs font-bold text-primary uppercase tracking-widest">30秒健康微健檢</span>
-        <span className="text-xs font-mono text-slate-400">{step + 1} / {questions.length}</span>
-      </div>
-      <h2 className="text-xl font-bold text-slate-800 mb-8">{questions[step].q}</h2>
-      <div className="space-y-3">
-        {questions[step].options.map((opt, i) => (
-          <button
-            key={i}
-            onClick={() => handleNext(opt)}
-            className="w-full p-4 text-left bg-white rounded-2xl border border-slate-200 hover:border-primary hover:bg-primary/5 transition-all group"
-          >
-            <div className="flex items-center justify-between">
-              <span className="font-medium text-slate-700 group-hover:text-primary">{opt}</span>
-              <ChevronRight size={18} className="text-slate-300 group-hover:text-primary" />
-            </div>
-          </button>
-        ))}
-      </div>
-      <div className="mt-8 flex gap-1">
-        {questions.map((_, i) => (
-          <div key={i} className={`h-1 flex-1 rounded-full ${i <= step ? 'bg-primary' : 'bg-slate-200'}`} />
-        ))}
-      </div>
-    </motion.div>
-  );
-};
-
 const BentoCard: React.FC<{ bento: Bento, onSelect: (b: Bento) => void }> = ({ bento, onSelect }) => (
   <motion.div 
     layout
@@ -567,92 +513,10 @@ const MerchantDashboard = ({ orders, bentos, onToggleStock }: { orders: Order[],
   );
 };
 
-const SmartRecommendation = ({ answers, onSelect }: { answers: string[], onSelect: (b: Bento) => void }) => {
-  const [recommendation, setRecommendation] = useState<{ bento: Bento, reason: string } | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    const getRecommendation = async () => {
-      try {
-        const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY || '' });
-        const model = "gemini-3-flash-preview";
-        
-        const prompt = `
-          用戶完成了健康問卷，答案如下：
-          ${answers.join(', ')}
-          
-          請從以下菜單中推薦一款最適合的便當：
-          ${JSON.stringify(BENTOS.map(b => ({ id: b.id, name: b.name, category: b.category, description: b.description })), null, 2)}
-          
-          請以 JSON 格式回答：
-          {
-            "bentoId": "便當ID",
-            "reason": "推薦原因（簡短，約30字）"
-          }
-        `;
-
-        const response = await ai.models.generateContent({
-          model,
-          contents: [{ role: 'user', parts: [{ text: prompt }] }],
-          config: { responseMimeType: "application/json" }
-        });
-
-        const result = JSON.parse(response.text || '{}');
-        const bento = BENTOS.find(b => b.id === result.bentoId) || BENTOS[0];
-        setRecommendation({ bento, reason: result.reason });
-      } catch (error) {
-        console.error('Recommendation error:', error);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    getRecommendation();
-  }, [answers]);
-
-  if (loading) return (
-    <div className="mx-4 p-6 bg-primary/5 rounded-3xl border-2 border-dashed border-primary/20 flex flex-col items-center gap-3">
-      <Loader2 size={24} className="animate-spin text-primary" />
-      <p className="text-xs text-primary font-bold">AI 正在為您量身打造推薦...</p>
-    </div>
-  );
-
-  if (!recommendation) return null;
-
-  return (
-    <motion.div 
-      initial={{ opacity: 0, scale: 0.9 }}
-      animate={{ opacity: 1, scale: 1 }}
-      className="mx-4 p-4 bg-gradient-to-br from-primary to-primary/80 rounded-3xl text-white shadow-xl shadow-primary/20"
-    >
-      <div className="flex items-center gap-2 mb-3">
-        <Sparkles size={18} />
-        <span className="text-xs font-bold uppercase tracking-widest">AI 智慧推薦</span>
-      </div>
-      <div className="flex gap-4">
-        <div className="w-20 h-20 rounded-2xl overflow-hidden flex-shrink-0 border-2 border-white/20">
-          <img src={recommendation.bento.image} alt="" className="w-full h-full object-cover" />
-        </div>
-        <div className="flex-1">
-          <h4 className="font-bold text-lg">{recommendation.bento.name}</h4>
-          <p className="text-[10px] opacity-90 leading-relaxed mt-1">{recommendation.reason}</p>
-          <button 
-            onClick={() => onSelect(recommendation.bento)}
-            className="mt-3 px-4 py-1.5 bg-white text-primary text-[10px] font-bold rounded-full hover:bg-opacity-90 transition-all"
-          >
-            立即查看
-          </button>
-        </div>
-      </div>
-    </motion.div>
-  );
-};
-
 // --- Main App ---
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('menu');
-  const [showQuiz, setShowQuiz] = useState(true);
   const [selectedBento, setSelectedBento] = useState<Bento | null>(null);
   const [cart, setCart] = useState<OrderItem[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
@@ -660,7 +524,6 @@ export default function App() {
   const [filter, setFilter] = useState('全部');
   const [showAI, setShowAI] = useState(false);
   const [notification, setNotification] = useState<string | null>(null);
-  const [quizAnswers, setQuizAnswers] = useState<string[]>([]);
 
   const filteredBentos = useMemo(() => {
     if (filter === '全部') return bentos;
@@ -715,19 +578,32 @@ export default function App() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
             >
-              {showQuiz ? (
-                <HealthQuiz onComplete={(answers) => {
-                  setQuizAnswers(answers);
-                  setShowQuiz(false);
-                }} />
-              ) : (
-                <SmartRecommendation 
-                  answers={quizAnswers} 
-                  onSelect={(b) => setSelectedBento(b)} 
-                />
-              )}
+              <div className="px-4 pt-6">
+                <motion.div 
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="bg-gradient-to-br from-slate-800 to-slate-900 rounded-3xl p-6 text-white shadow-xl mb-6 relative overflow-hidden"
+                >
+                  <div className="relative z-10">
+                    <h2 className="text-xl font-bold mb-2">歡迎來到阿爸的家園</h2>
+                    <p className="text-xs opacity-80 leading-relaxed mb-4">
+                      專業營養師調配，為您的健康把關。點擊右下角 AI 助手獲取專屬飲食建議！
+                    </p>
+                    <button 
+                      onClick={() => setShowAI(true)}
+                      className="px-4 py-2 bg-primary rounded-xl text-xs font-bold flex items-center gap-2 hover:bg-opacity-90 transition-all"
+                    >
+                      <Bot size={14} />
+                      立即諮詢 AI 營養師
+                    </button>
+                  </div>
+                  <div className="absolute -right-4 -bottom-4 opacity-10">
+                    <Utensils size={120} />
+                  </div>
+                </motion.div>
+              </div>
               
-              <div className="px-4 py-6">
+              <div className="px-4 pb-6">
                 <div className="flex overflow-x-auto gap-2 no-scrollbar pb-4">
                   {CATEGORIES.map(cat => (
                     <button
