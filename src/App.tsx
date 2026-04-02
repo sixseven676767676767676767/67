@@ -16,10 +16,15 @@ import {
   LayoutDashboard,
   Package,
   History,
-  Info
+  Info,
+  Bot,
+  Sparkles,
+  Loader2
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import { GoogleGenAI } from "@google/genai";
 import { BENTOS, CATEGORIES, CUSTOMIZATIONS, Bento, Order, OrderItem, CustomizationOption } from './constants';
+import { AIAssistant } from './components/AIAssistant';
 
 // --- Components ---
 
@@ -58,8 +63,9 @@ const Header = ({ activeTab, setActiveTab, cartCount }: { activeTab: string, set
   </header>
 );
 
-const HealthQuiz = ({ onComplete }: { onComplete: () => void }) => {
+const HealthQuiz = ({ onComplete }: { onComplete: (answers: string[]) => void }) => {
   const [step, setStep] = useState(0);
+  const [answers, setAnswers] = useState<string[]>([]);
   const questions = [
     { q: "您每天會喝一杯咖啡嗎？", options: ["是", "否", "不一定"] },
     { q: "您平常注重身體保養嗎？", options: ["有", "有考慮", "沒有"] },
@@ -67,11 +73,13 @@ const HealthQuiz = ({ onComplete }: { onComplete: () => void }) => {
     { q: "想藉由飲食調整而改變體態嗎？", options: ["有", "有考慮但沒方法", "沒有"] },
   ];
 
-  const handleNext = () => {
+  const handleNext = (opt: string) => {
+    const newAnswers = [...answers, opt];
+    setAnswers(newAnswers);
     if (step < questions.length - 1) {
       setStep(step + 1);
     } else {
-      onComplete();
+      onComplete(newAnswers);
     }
   };
 
@@ -90,7 +98,7 @@ const HealthQuiz = ({ onComplete }: { onComplete: () => void }) => {
         {questions[step].options.map((opt, i) => (
           <button
             key={i}
-            onClick={handleNext}
+            onClick={() => handleNext(opt)}
             className="w-full p-4 text-left bg-white rounded-2xl border border-slate-200 hover:border-primary hover:bg-primary/5 transition-all group"
           >
             <div className="flex items-center justify-between">
@@ -559,6 +567,87 @@ const MerchantDashboard = ({ orders, bentos, onToggleStock }: { orders: Order[],
   );
 };
 
+const SmartRecommendation = ({ answers, onSelect }: { answers: string[], onSelect: (b: Bento) => void }) => {
+  const [recommendation, setRecommendation] = useState<{ bento: Bento, reason: string } | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const getRecommendation = async () => {
+      try {
+        const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY || '' });
+        const model = "gemini-3-flash-preview";
+        
+        const prompt = `
+          用戶完成了健康問卷，答案如下：
+          ${answers.join(', ')}
+          
+          請從以下菜單中推薦一款最適合的便當：
+          ${JSON.stringify(BENTOS.map(b => ({ id: b.id, name: b.name, category: b.category, description: b.description })), null, 2)}
+          
+          請以 JSON 格式回答：
+          {
+            "bentoId": "便當ID",
+            "reason": "推薦原因（簡短，約30字）"
+          }
+        `;
+
+        const response = await ai.models.generateContent({
+          model,
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          config: { responseMimeType: "application/json" }
+        });
+
+        const result = JSON.parse(response.text || '{}');
+        const bento = BENTOS.find(b => b.id === result.bentoId) || BENTOS[0];
+        setRecommendation({ bento, reason: result.reason });
+      } catch (error) {
+        console.error('Recommendation error:', error);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    getRecommendation();
+  }, [answers]);
+
+  if (loading) return (
+    <div className="mx-4 p-6 bg-primary/5 rounded-3xl border-2 border-dashed border-primary/20 flex flex-col items-center gap-3">
+      <Loader2 size={24} className="animate-spin text-primary" />
+      <p className="text-xs text-primary font-bold">AI 正在為您量身打造推薦...</p>
+    </div>
+  );
+
+  if (!recommendation) return null;
+
+  return (
+    <motion.div 
+      initial={{ opacity: 0, scale: 0.9 }}
+      animate={{ opacity: 1, scale: 1 }}
+      className="mx-4 p-4 bg-gradient-to-br from-primary to-primary/80 rounded-3xl text-white shadow-xl shadow-primary/20"
+    >
+      <div className="flex items-center gap-2 mb-3">
+        <Sparkles size={18} />
+        <span className="text-xs font-bold uppercase tracking-widest">AI 智慧推薦</span>
+      </div>
+      <div className="flex gap-4">
+        <div className="w-20 h-20 rounded-2xl overflow-hidden flex-shrink-0 border-2 border-white/20">
+          <img src={recommendation.bento.image} alt="" className="w-full h-full object-cover" />
+        </div>
+        <div className="flex-1">
+          <h4 className="font-bold text-lg">{recommendation.bento.name}</h4>
+          <p className="text-[10px] opacity-90 leading-relaxed mt-1">{recommendation.reason}</p>
+          <button 
+            onClick={() => onSelect(recommendation.bento)}
+            className="mt-3 px-4 py-1.5 bg-white text-primary text-[10px] font-bold rounded-full hover:bg-opacity-90 transition-all"
+          >
+            立即查看
+          </button>
+        </div>
+      </div>
+    </motion.div>
+  );
+};
+
 // --- Main App ---
 
 export default function App() {
@@ -569,6 +658,9 @@ export default function App() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [bentos, setBentos] = useState<Bento[]>(BENTOS);
   const [filter, setFilter] = useState('全部');
+  const [showAI, setShowAI] = useState(false);
+  const [notification, setNotification] = useState<string | null>(null);
+  const [quizAnswers, setQuizAnswers] = useState<string[]>([]);
 
   const filteredBentos = useMemo(() => {
     if (filter === '全部') return bentos;
@@ -578,14 +670,18 @@ export default function App() {
   const handleAddToCart = (item: OrderItem) => {
     setCart([...cart, item]);
     setSelectedBento(null);
-    setActiveTab('menu');
+    setNotification(`已將「${item.name}」加入購物車！`);
+    setTimeout(() => setNotification(null), 3000);
   };
 
   const handleCheckout = (type: Order['type']) => {
     const newOrder: Order = {
       id: Math.random().toString(36).substr(2, 9),
       items: cart,
-      total: cart.reduce((s, i) => s + (i.price * i.quantity), 0),
+      total: cart.reduce((s, i) => {
+        const itemBase = i.price + i.customizations.reduce((sum, c) => sum + c.price, 0);
+        return s + (itemBase * i.quantity);
+      }, 0),
       status: 'pending',
       type,
       customerName: '王小明',
@@ -594,7 +690,8 @@ export default function App() {
     setOrders([newOrder, ...orders]);
     setCart([]);
     setActiveTab('menu');
-    alert('訂單已送出！獲得「49元燕麥奶昔體驗券」一張。');
+    setNotification('訂單已送出！獲得「49元燕麥奶昔體驗券」一張。');
+    setTimeout(() => setNotification(null), 5000);
   };
 
   const toggleStock = (id: string) => {
@@ -618,7 +715,17 @@ export default function App() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
             >
-              {showQuiz && <HealthQuiz onComplete={() => setShowQuiz(false)} />}
+              {showQuiz ? (
+                <HealthQuiz onComplete={(answers) => {
+                  setQuizAnswers(answers);
+                  setShowQuiz(false);
+                }} />
+              ) : (
+                <SmartRecommendation 
+                  answers={quizAnswers} 
+                  onSelect={(b) => setSelectedBento(b)} 
+                />
+              )}
               
               <div className="px-4 py-6">
                 <div className="flex overflow-x-auto gap-2 no-scrollbar pb-4">
@@ -715,6 +822,43 @@ export default function App() {
           </button>
         </div>
       </nav>
+
+      {/* AI Assistant Floating Button */}
+      <motion.button
+        whileHover={{ scale: 1.1 }}
+        whileTap={{ scale: 0.9 }}
+        onClick={() => setShowAI(true)}
+        className="fixed right-6 bottom-24 z-40 w-14 h-14 bg-primary text-white rounded-2xl shadow-xl shadow-primary/30 flex items-center justify-center border-2 border-white"
+      >
+        <Bot size={28} />
+        <div className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 rounded-full border-2 border-white flex items-center justify-center">
+          <Sparkles size={8} className="text-white" />
+        </div>
+      </motion.button>
+
+      {/* Notification Toast */}
+      <AnimatePresence>
+        {notification && (
+          <motion.div
+            initial={{ opacity: 0, y: 50 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 50 }}
+            className="fixed bottom-28 left-1/2 -translate-x-1/2 z-[70] px-6 py-3 bg-slate-900 text-white text-sm font-bold rounded-2xl shadow-2xl flex items-center gap-2"
+          >
+            <CheckCircle2 size={18} className="text-green-400" />
+            {notification}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {showAI && (
+          <AIAssistant 
+            onClose={() => setShowAI(false)} 
+            onAddToCart={handleAddToCart}
+          />
+        )}
+      </AnimatePresence>
 
       <AnimatePresence>
         {selectedBento && (
